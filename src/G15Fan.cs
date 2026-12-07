@@ -1,4 +1,4 @@
-// Controle Térmico G15 — controlador de ventoinhas e monitor de temperatura
+﻿// Controle Térmico G15 — controlador de ventoinhas e monitor de temperatura
 // para o Dell G15 5520, usando a interface WMI da Dell (AWCCWmiMethodFunction).
 // Desenvolvido por Patrick Dalton de França. Licença MIT.
 // Compilar com build.ps1 (usa o csc do .NET Framework, já presente no Windows).
@@ -22,8 +22,8 @@ using System.Reflection;
 [assembly: AssemblyCompany("Patrick Dalton de França")]
 [assembly: AssemblyProduct("Controle Térmico G15")]
 [assembly: AssemblyCopyright("© 2026 Patrick Dalton de França — Licença MIT")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace G15Fan
 {
@@ -277,7 +277,8 @@ namespace G15Fan
         public bool WidgetExpanded = false;
         public bool TutorialSeen = false;
 
-        static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "G15Fan"); } }
+        public static string DirOverride;   // modo --demo: configuração separada
+        static string Dir { get { return DirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "G15Fan"); } }
         static string FilePath { get { return Path.Combine(Dir, "config.txt"); } }
 
         public static Config Load()
@@ -515,7 +516,12 @@ namespace G15Fan
 
             float x = gr.Right + 18, w = Width - x - 16;
             DrawText(g, Title, Ui.FTitle, Ui.Dim, new RectangleF(x, 18, w, 20), Near, Center);
-            DrawText(g, Rpm >= 0 ? Rpm.ToString("N0") + " RPM" : "-- RPM", Ui.FValue, Ui.Fg, new RectangleF(x, 40, w, 30), Near, Center);
+            string rpmText = Rpm >= 0 ? Rpm.ToString("N0") + " RPM" : "-- RPM";
+            if (g.MeasureString(rpmText, Ui.FValue).Width <= w)
+                DrawText(g, rpmText, Ui.FValue, Ui.Fg, new RectangleF(x, 40, w, 30), Near, Center);
+            else
+                using (var small = new Font(Ui.FValue.FontFamily, Ui.FValue.Size * 0.8f, Ui.FValue.Style))   // não corta "RPM" em telas com zoom
+                    DrawText(g, rpmText, small, Ui.Fg, new RectangleF(x, 40, w, 30), Near, Center);
 
             int pct = Pct >= 0 ? Pct : (Rpm > 0 ? Math.Min(100, Rpm * 100 / 5500) : 0);
             DrawText(g, "velocidade", Ui.FSmall, Ui.Dim, new RectangleF(x, 76, w * 0.6f, 16), Near, Center);
@@ -794,7 +800,7 @@ namespace G15Fan
                 using (var pen = new Pen(Ui.Accent, 2f)) g.DrawPath(pen, hp);
 
             // cartão do passo
-            int cw = 450, ch = 190;
+            int cw = 450, ch = 214;
             int cy;
             if (!hasTarget) cy = (Height - ch) / 2;
             else if (hole.Top + hole.Height / 2 < Height / 2) cy = Math.Min(Height - ch - 16, hole.Bottom + 14);
@@ -810,7 +816,7 @@ namespace G15Fan
             DrawText(g, s.Title, Ui.FValue, Ui.Fg, new RectangleF(card.X + 20, card.Y + 32, cw - 40, 28), Near, Center);
             using (var b = new SolidBrush(Ui.Dim))
             using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisWord })
-                g.DrawString(s.Text, Ui.FBody, b, new RectangleF(card.X + 20, card.Y + 64, cw - 40, 74), sf);
+                g.DrawString(s.Text, Ui.FBody, b, new RectangleF(card.X + 20, card.Y + 64, cw - 40, 98), sf);
 
             // indicadores de passo
             for (int i = 0; i < steps.Count; i++)
@@ -1033,7 +1039,7 @@ namespace G15Fan
                     "Automático é o recomendado: acelera antes de esquentar e reduz aos poucos. Em qualquer modo, acima de 93 °C as ventoinhas vão ao máximo por segurança.",
                     BoundsOf(segMode, segProfile)),
                 new TutorialOverlay.Step("Widget e atalhos",
-                    "Clique em ▣ ou use Ctrl+Alt+W para o widget flutuante. Ctrl+Alt+O liga o overlay para jogos e Ctrl+Alt+P traz este painel de volta.",
+                    "Clique em Widget ou use Ctrl+Alt+W para o widget flutuante. Ctrl+Alt+O liga o overlay para jogos e Ctrl+Alt+P traz este painel de volta.",
                     BoundsOf(widgetBtn)),
                 new TutorialOverlay.Step("Ele continua protegendo",
                     "O X só esconde a janela: o app segue rodando perto do relógio (setinha ^). Para sair de vez, botão direito no ícone → Sair. Este tutorial volta pelo botão ⓘ.",
@@ -1048,8 +1054,11 @@ namespace G15Fan
                 if (!PreviewMode) { cfg.TutorialSeen = true; cfg.Save(); }
             };
             Controls.Add(tutorial);
+            // Quando o app inicia escondido (perto do relógio), o WinForms não cria sozinho
+            // a janela de controles adicionados depois: sem isso o tutorial só aparecia ao reabrir.
+            if (!tutorial.IsHandleCreated) tutorial.CreateControl();
             tutorial.BringToFront();
-        }
+            tutorial.Focus();        }
 
         public void RenderTutorialPreview(string basePath)
         {
@@ -1228,6 +1237,7 @@ namespace G15Fan
 
         void RegisterHotkeys()
         {
+            if (PreviewMode) return;   // a prévia (imagens do manual) não deve disputar os atalhos com o app aberto
             var falhou = new List<string>();
             if (!RegisterHotKey(Handle, HK_WIDGET, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.W)) falhou.Add("Ctrl+Alt+W");
             if (!RegisterHotKey(Handle, HK_OVERLAY, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.O)) falhou.Add("Ctrl+Alt+O");
@@ -1282,7 +1292,8 @@ namespace G15Fan
             };
             b.MouseEnter += delegate { b.BackColor = hover; b.ForeColor = Color.White; };
             b.MouseLeave += delegate { b.BackColor = Ui.Header; b.ForeColor = Ui.Dim; };
-            b.Click += click;
+            // volta à cor normal antes da ação: se a janela some no clique, o botão não fica "aceso" ao reabrir
+            b.Click += delegate (object s, EventArgs e) { b.BackColor = Ui.Header; b.ForeColor = Ui.Dim; click(s, e); };
             return b;
         }
 
@@ -1302,14 +1313,16 @@ namespace G15Fan
             var st = new Label { Text = "DELL G15 5520  •  MONITOR E VENTOINHAS", Left = x, Top = 35, Width = 320, Height = 16, ForeColor = Ui.Dim, BackColor = Ui.Header, Font = Ui.FSmall };
             header.Controls.Add(t); header.Controls.Add(st);
             Drag(header); Drag(t); Drag(st);
-            infoBtn = HeaderButton("ⓘ", ClientSize.Width - 172, Ui.Hover, delegate { StartTutorial(); });
+            infoBtn = HeaderButton("ⓘ", ClientSize.Width - 210, Ui.Hover, delegate { StartTutorial(); });
             infoBtn.Font = new Font("Segoe UI Symbol", 11f);
             new ToolTip().SetToolTip(infoBtn, "Como usar (tutorial)");
             header.Controls.Add(infoBtn);
-            var wb = HeaderButton("▣", ClientSize.Width - 130, Ui.Hover, delegate { ApplyWidget(widget.Visible && !widget.IsOverlay ? "off" : "float", true); });
+            // Botão com texto (antes era um ícone ▣ que parecia o "maximizar" do Windows)
+            var wb = HeaderButton("Widget", ClientSize.Width - 166, Ui.Hover, delegate { ApplyWidget(widget.Visible && !widget.IsOverlay ? "off" : "float", true); });
             widgetBtn = wb;
-            wb.Font = new Font("Segoe UI Symbol", 10f);
-            new ToolTip().SetToolTip(wb, "Widget flutuante (Ctrl+Alt+W)");
+            wb.Width = 72; wb.Top = 6; wb.Height = 24;
+            wb.Font = new Font("Segoe UI", 8.5f);
+            new ToolTip().SetToolTip(wb, "Mostrar ou ocultar o widget flutuante (Ctrl+Alt+W)");
             header.Controls.Add(wb);
             header.Controls.Add(HeaderButton("—", ClientSize.Width - 88, Ui.Hover, delegate { WindowState = FormWindowState.Minimized; }));
             header.Controls.Add(HeaderButton("✕", ClientSize.Width - 46, Color.FromArgb(196, 43, 28), delegate { Close(); }));
@@ -1404,7 +1417,8 @@ namespace G15Fan
                 color = Ui.Accent;
                 line1 = maxT >= 0 ? "Temperatura máxima " + maxT + "°C" : "";
             }
-            if (gpuN > 0) line1 += (line1.Length > 0 ? "  •  " : "") + "GPU (NVIDIA) " + gpuN + "°C";
+            // no Automático a linha já é longa e a temperatura da NVIDIA já entra no "controlando por"
+            if (gpuN > 0 && cfg.Mode != "auto") line1 +=(line1.Length > 0 ? "  •  " : "") + "GPU (NVIDIA) " + gpuN + "°C";
 
             info.Line1 = line1; info.Line2 = line2; info.Line2Color = color; info.Invalidate();
 
@@ -1420,7 +1434,9 @@ namespace G15Fan
 
             graph.Add(maxT, boost >= 0 ? boost : -1);
             UpdateTray(maxT);
-            if (widget != null) widget.UpdateData(fans, cfg.Mode, line2, color);
+            // no widget vai a versão curta (sem o detalhe entre parênteses), que cabe na largura dele
+            int par = line2.IndexOf(" (");
+            if (widget != null) widget.UpdateData(fans, cfg.Mode, par > 0 ? line2.Substring(0, par) : line2, color);
         }
 
         void EnsureMode(uint mode, DateTime now)
@@ -1683,7 +1699,8 @@ namespace G15Fan
             using (var b = new SolidBrush(overlay ? Ui.Blue : Ui.Accent)) g.FillEllipse(b, 14, 15, 7, 7);
             Txt(g, overlay ? "G15 THERMAL • OVERLAY" : "G15 THERMAL", Ui.FCaption, Ui.Dim, new RectangleF(26, 8, 150, 20), StringAlignment.Near);
             string ml = ModeLabel(mode);
-            var pill = new RectangleF(w - 14 - 62, 8, 62, 21);
+            float pillW = Math.Max(62f, g.MeasureString(ml, Ui.FCaption).Width + 18);   // "MANUAL" não cabia
+            var pill = new RectangleF(w - 14 - pillW, 8, pillW, 21);
             using (var p = Ui.Round(pill, 10.5f))
             {
                 using (var b = new SolidBrush(Ui.AccentTint)) g.FillPath(b, p);
@@ -1799,6 +1816,11 @@ namespace G15Fan
         {
             if (args.Length == 2 && args[0] == "--preview") { Preview(args[1]); return; }
 
+            // --demo <pasta>: janela de verdade com dados simulados, sem tocar nas ventoinhas (para testes)
+            bool demo = args.Length >= 2 && args[0] == "--demo";
+            string ns = demo ? "G15FanDemo" : "G15Fan";
+            if (demo) Config.DirOverride = args[1];
+
             // --sair: pede à instância aberta para encerrar do jeito certo (devolvendo o controle à BIOS).
             // Usado pelo instalador antes de atualizar ou desinstalar.
             if (Array.IndexOf(args, "--sair") >= 0)
@@ -1806,7 +1828,7 @@ namespace G15Fan
                 try
                 {
                     EventWaitHandle ev;
-                    if (EventWaitHandle.TryOpenExisting("G15Fan_Exit", out ev))
+                    if (EventWaitHandle.TryOpenExisting(ns + "_Exit", out ev))
                     {
                         ev.Set(); ev.Dispose();
                         // espera até 5 s a outra instância terminar
@@ -1818,7 +1840,7 @@ namespace G15Fan
             }
 
             bool created;
-            using (var mutex = new Mutex(true, "G15Fan_SingleInstance", out created))
+            using (var mutex = new Mutex(true, ns + "_SingleInstance", out created))
             {
                 if (!created)
                 {
@@ -1826,7 +1848,7 @@ namespace G15Fan
                     try
                     {
                         EventWaitHandle ev;
-                        if (EventWaitHandle.TryOpenExisting("G15Fan_Show", out ev)) { ev.Set(); ev.Dispose(); return; }
+                        if (EventWaitHandle.TryOpenExisting(ns + "_Show", out ev)) { ev.Set(); ev.Dispose(); return; }
                     }
                     catch { }
                     MessageBox.Show("O Controle Térmico G15 já está aberto (veja o ícone perto do relógio).", "Controle Térmico G15");
@@ -1847,8 +1869,16 @@ namespace G15Fan
                 List<FanInfo> fans;
                 try
                 {
-                    awccGlobal = new Awcc();
-                    fans = awccGlobal.DiscoverFans();
+                    if (demo)
+                    {
+                        fans = new List<FanInfo> { new FanInfo { Id = 0x32 }, new FanInfo { Id = 0x33 } };
+                        fans[0].Sensors.Add(1); fans[1].Sensors.Add(6);
+                    }
+                    else
+                    {
+                        awccGlobal = new Awcc();
+                        fans = awccGlobal.DiscoverFans();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1860,8 +1890,8 @@ namespace G15Fan
 
                 bool tray = Array.IndexOf(args, "--tray") >= 0;
                 var form = new MainForm(awccGlobal, fans, tray);
-                var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "G15Fan_Show");
-                var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "G15Fan_Exit");
+                var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ns + "_Show");
+                var exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ns + "_Exit");
                 var waiter = new Thread(delegate ()
                 {
                     var handles = new WaitHandle[] { showEvent, exitEvent };

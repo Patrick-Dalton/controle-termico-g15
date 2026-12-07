@@ -2,7 +2,7 @@
 ; Gere com: .\build.ps1   (na raiz do projeto)
 
 #define AppName "Controle Térmico G15"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppPublisher "Patrick Dalton de França"
 #define AppURL "https://github.com/Patrick-Dalton/controle-termico-g15"
 #define AppExe "G15Fan.exe"
